@@ -1,0 +1,130 @@
+TITLE:Мои оповещения
+MAIN_ACTIVE:
+STATS_ACTIVE:
+ALERTS_LINK:<a href="/alerts" class="nav-link active">Мои оповещения</a>
+CONTENT_PLACEHOLDER:
+<div class="alerts-page">
+    <h1 style="font-size: 32px; margin-bottom: 30px; color: white; text-shadow: 0 2px 4px rgba(0,0,0,0.1);">Управление оповещениями</h1>
+
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+        <div class="card">
+            <h2 style="margin-bottom: 20px;">Активные оповещения</h2>
+            <div id="active-alerts-list">
+                <p style="text-align: center; color: #999; padding: 20px;">Загрузка...</p>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2 style="margin-bottom: 20px;">История срабатываний</h2>
+            <div id="history-alerts-list">
+                <p style="text-align: center; color: #999; padding: 20px;">Загрузка...</p>
+            </div>
+        </div>
+    </div>
+</div>
+SCRIPTS_PLACEHOLDER:
+<script>
+    document.addEventListener('DOMContentLoaded', async () => {
+        await loadAlerts();
+    });
+
+    async function loadAlerts() {
+        try {
+            const response = await fetch('/api/alerts');
+            const data = await response.json();
+
+            if (data.success) {
+                const activeAlerts = data.data.filter(a => a.is_active);
+                const historyAlerts = data.data.filter(a => !a.is_active);
+
+                displayActiveAlerts(activeAlerts);
+                displayHistoryAlerts(historyAlerts);
+            }
+        } catch (error) {
+            console.error('Error loading alerts:', error);
+        }
+    }
+
+    function displayActiveAlerts(alerts) {
+        const container = document.getElementById('active-alerts-list');
+
+        if (alerts.length === 0) {
+            container.innerHTML = '<p style="text-align: center; color: #999; padding: 20px;">Нет активных оповещений</p>';
+            return;
+        }
+
+        container.innerHTML = alerts.map(alert => `
+            <div class="alert-item" style="margin-bottom: 10px;">
+                <div class="alert-info">
+                    <div class="alert-condition" style="color: #718096; font-size: 14px;">
+                        ${alert.condition === 'above' ? 'Выше' : 'Ниже'}
+                    </div>
+                    <div class="alert-target" style="font-size: 18px; font-weight: bold; color: #2d3748;">
+                        ${alert.target_rate} ₽
+                    </div>
+                    <div style="font-size: 12px; color: #a0aec0; margin-top: 5px;">
+                        Создано: ${new Date(alert.created_at).toLocaleString()}
+                    </div>
+                </div>
+                <button onclick="deleteAlert(${alert.id})" class="btn btn-danger btn-sm">
+                    Удалить
+                </button>
+            </div>
+        `).join('');
+    }
+
+    function displayHistoryAlerts(alerts) {
+        const container = document.getElementById('history-alerts-list');
+
+        if (alerts.length === 0) {
+            container.innerHTML = '<p style="text-align: center; color: #999; padding: 20px;">Нет сработавших оповещений</p>';
+            return;
+        }
+
+        container.innerHTML = alerts.map(alert => `
+            <div class="alert-item" style="margin-bottom: 10px; background: #f0f0f0;">
+                <div class="alert-info">
+                    <div class="alert-condition" style="color: #718096; font-size: 14px;">
+                        ${alert.condition === 'above' ? 'Выше' : 'Ниже'} ${alert.target_rate} ₽
+                    </div>
+                    <div style="font-size: 14px; color: #4a5568; margin-top: 5px;">
+                        Сработало: ${alert.triggered_at ? new Date(alert.triggered_at).toLocaleString() : 'Неизвестно'}
+                    </div>
+                </div>
+            </div>
+        `).join('');
+    }
+
+    async function deleteAlert(alertId) {
+        if (!confirm('Удалить оповещение?')) return;
+
+        const formData = new FormData();
+        formData.append('alert_id', alertId);
+
+        try {
+            const response = await fetch('/api/alerts/delete', {
+                method: 'POST',
+                body: formData
+            });
+
+            const data = await response.json();
+
+            if (data.success) {
+                await loadAlerts();
+                showFlash('Оповещение удалено', 'success');
+            }
+        } catch (error) {
+            console.error('Error deleting alert:', error);
+            showFlash('Ошибка при удалении', 'error');
+        }
+    }
+
+    function showFlash(message, type) {
+        const container = document.getElementById('flash-messages');
+        const flash = document.createElement('div');
+        flash.className = `flash-message ${type}`;
+        flash.textContent = message;
+        container.appendChild(flash);
+        setTimeout(() => flash.remove(), 5000);
+    }
+</script>

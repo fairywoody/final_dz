@@ -1,0 +1,207 @@
+TITLE:Главная
+MAIN_ACTIVE:active
+STATS_ACTIVE:
+ALERTS_LINK:<a href="/alerts" class="nav-link">Мои оповещения</a>
+CONTENT_PLACEHOLDER:
+<div class="grid">
+    <div class="main-content">
+        <div class="card rate-card">
+            <h2>Текущий курс USD/RUB</h2>
+            <div class="rate-value" id="current-rate">--.--</div>
+            <div class="rate-change" id="rate-change"></div>
+            <div class="rate-time" id="update-time"></div>
+        </div>
+
+        <div class="card">
+            <h2>График курса</h2>
+            <div class="chart-controls">
+                <button class="btn btn-primary time-range-btn active" data-hours="24">24ч</button>
+                <button class="btn btn-primary time-range-btn" data-hours="168">7д</button>
+                <button class="btn btn-primary time-range-btn" data-hours="720">30д</button>
+            </div>
+            <div class="chart-container">
+                <canvas id="rateChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <div class="sidebar">
+        ALERT_FORM_PLACEHOLDER
+
+        ALERTS_SECTION_PLACEHOLDER
+
+        <div class="card">
+            <h2>Статистика за 24ч</h2>
+            <div class="stats-list">
+                <div class="stat-item">
+                    <span class="stat-label">Минимум:</span>
+                    <span class="stat-value" id="min-rate">--.--</span>
+                </div>
+                <div class="stat-item">
+                    <span class="stat-label">Максимум:</span>
+                    <span class="stat-value" id="max-rate">--.--</span>
+                </div>
+                <div class="stat-item">
+                    <span class="stat-label">Средний:</span>
+                    <span class="stat-value" id="avg-rate">--.--</span>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+SCRIPTS_PLACEHOLDER:
+<script>
+    let rateChart = null;
+    let updateInterval = null;
+
+    document.addEventListener('DOMContentLoaded', async () => {
+        await loadCurrentRate();
+        await loadHistory(24);
+        await loadStats();
+
+        ALERTS_SCRIPT_PLACEHOLDER
+        
+        startRateUpdater();
+        setupEventListeners();
+    });
+
+    function startRateUpdater() {
+        if (updateInterval) clearInterval(updateInterval);
+        updateInterval = setInterval(loadCurrentRate, 60000);
+    }
+
+    function setupEventListeners() {
+        document.querySelectorAll('.time-range-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                document.querySelectorAll('.time-range-btn').forEach(b => 
+                    b.classList.remove('active')
+                );
+                e.target.classList.add('active');
+                loadHistory(e.target.dataset.hours);
+            });
+        });
+    }
+
+    async function loadCurrentRate() {
+        try {
+            const response = await fetch('/api/current-rate');
+            const data = await response.json();
+            
+            if (data.success) {
+                document.getElementById('current-rate').textContent = data.data.rate.toFixed(2);
+                
+                const date = new Date(data.data.timestamp);
+                document.getElementById('update-time').textContent = 
+                    `Обновлено: ${date.toLocaleTimeString()}`;
+                
+                await calculateChange();
+            }
+        } catch (error) {
+            console.error('Error loading rate:', error);
+        }
+    }
+
+    async function calculateChange() {
+        try {
+            const response = await fetch('/api/history?hours=2');
+            const data = await response.json();
+            
+            if (data.success && data.data.length >= 2) {
+                const current = data.data[data.data.length - 1].rate;
+                const previous = data.data[0].rate;
+                const change = current - previous;
+                const percent = (change / previous * 100).toFixed(2);
+                
+                const changeElement = document.getElementById('rate-change');
+                changeElement.textContent = `${change > 0 ? '+' : ''}${change.toFixed(2)} (${percent}%)`;
+                changeElement.className = `rate-change ${change > 0 ? 'positive' : change < 0 ? 'negative' : ''}`;
+            }
+        } catch (error) {
+            console.error('Error calculating change:', error);
+        }
+    }
+
+    async function loadHistory(hours = 24) {
+        try {
+            const response = await fetch(`/api/history?hours=${hours}`);
+            const data = await response.json();
+            
+            if (data.success) {
+                const labels = data.data.map(item => {
+                    const date = new Date(item.timestamp);
+                    return hours <= 24 ? date.getHours() + ':00' : date.toLocaleDateString();
+                });
+                
+                const rates = data.data.map(item => item.rate);
+                
+                if (rateChart) {
+                    rateChart.data.labels = labels;
+                    rateChart.data.datasets[0].data = rates;
+                    rateChart.update();
+                } else {
+                    createChart(labels, rates);
+                }
+            }
+        } catch (error) {
+            console.error('Error loading history:', error);
+        }
+    }
+
+    function createChart(labels, data) {
+        const ctx = document.getElementById('rateChart').getContext('2d');
+        rateChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: labels,
+                datasets: [{
+                    label: 'Курс USD/RUB',
+                    data: data,
+                    borderColor: '#667eea',
+                    backgroundColor: 'rgba(102, 126, 234, 0.1)',
+                    borderWidth: 2,
+                    pointRadius: 3,
+                    pointHoverRadius: 5,
+                    tension: 0.1,
+                    fill: true
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            label: (context) => `Курс: ${context.raw.toFixed(2)} ₽`
+                        }
+                    }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: false,
+                        ticks: {
+                            callback: value => value.toFixed(2) + ' ₽'
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    async function loadStats() {
+        try {
+            const response = await fetch('/api/statistics');
+            const data = await response.json();
+            
+            if (data.success) {
+                document.getElementById('min-rate').textContent = data.data.min.toFixed(2) + ' ₽';
+                document.getElementById('max-rate').textContent = data.data.max.toFixed(2) + ' ₽';
+                document.getElementById('avg-rate').textContent = data.data.avg.toFixed(2) + ' ₽';
+            }
+        } catch (error) {
+            console.error('Error loading stats:', error);
+        }
+    }
+
+    ALERT_FUNCTIONS_PLACEHOLDER
+</script>

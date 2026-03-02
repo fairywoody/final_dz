@@ -1,0 +1,190 @@
+TITLE:Статистика
+MAIN_ACTIVE:
+STATS_ACTIVE:active
+ALERTS_LINK:<a href="/alerts" class="nav-link">Мои оповещения</a>
+CONTENT_PLACEHOLDER:
+<div class="statistics-page">
+    <h1 style="font-size: 32px; margin-bottom: 30px; color: white; text-shadow: 0 2px 4px rgba(0,0,0,0.1);">Статистика курса USD/RUB за 7 дней</h1>
+
+    <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; margin-bottom: 30px;">
+        <div class="card" style="background: white;">
+            <h3 style="color: #666; font-size: 14px; margin-bottom: 10px;">Минимум</h3>
+            <p style="font-size: 32px; font-weight: bold; color: #48bb78;" id="stat-min">--.--</p>
+        </div>
+
+        <div class="card" style="background: white;">
+            <h3 style="color: #666; font-size: 14px; margin-bottom: 10px;">Максимум</h3>
+            <p style="font-size: 32px; font-weight: bold; color: #f56565;" id="stat-max">--.--</p>
+        </div>
+
+        <div class="card" style="background: white;">
+            <h3 style="color: #666; font-size: 14px; margin-bottom: 10px;">Средний</h3>
+            <p style="font-size: 32px; font-weight: bold; color: #667eea;" id="stat-avg">--.--</p>
+        </div>
+
+        <div class="card" style="background: white;">
+            <h3 style="color: #666; font-size: 14px; margin-bottom: 10px;">Изменение</h3>
+            <p style="font-size: 32px; font-weight: bold; color: #9f7aea;" id="stat-change">--.--</p>
+            <p style="font-size: 14px; color: #a0aec0;" id="stat-change-percent"></p>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2 style="margin-bottom: 20px;">Курс за последние 7 дней</h2>
+        <div style="height: 400px;">
+            <canvas id="weekChart"></canvas>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2 style="margin-bottom: 20px;">Детальные данные</h2>
+        <div style="overflow-x: auto;">
+            <table style="width: 100%; border-collapse: collapse;">
+                <thead>
+                    <tr style="background: #f7fafc;">
+                        <th style="padding: 12px; text-align: left; border-bottom: 2px solid #e2e8f0;">Дата</th>
+                        <th style="padding: 12px; text-align: left; border-bottom: 2px solid #e2e8f0;">Курс</th>
+                        <th style="padding: 12px; text-align: left; border-bottom: 2px solid #e2e8f0;">Изменение</th>
+                    </tr>
+                </thead>
+                <tbody id="history-table">
+                    <tr>
+                        <td colspan="3" style="text-align: center; padding: 20px; color: #999;">Загрузка...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+SCRIPTS_PLACEHOLDER:
+<script>
+    let weekChart = null;
+
+    document.addEventListener('DOMContentLoaded', async () => {
+        await loadHistoricalData();
+    });
+
+    async function loadHistoricalData() {
+        try {
+            const response = await fetch('/api/historical?days=7');
+            const data = await response.json();
+
+            if (data.success) {
+                updateStatistics(data.data.statistics);
+                updateChart(data.data.history);
+                updateTable(data.data.history);
+            } else {
+                console.error('Failed to load historical data:', data.error);
+            }
+        } catch (error) {
+            console.error('Error loading historical data:', error);
+        }
+    }
+
+    function updateStatistics(stats) {
+        document.getElementById('stat-min').textContent = stats.min.toFixed(2) + ' ₽';
+        document.getElementById('stat-max').textContent = stats.max.toFixed(2) + ' ₽';
+        document.getElementById('stat-avg').textContent = stats.avg.toFixed(2) + ' ₽';
+
+        const changeElement = document.getElementById('stat-change');
+        const changePercentElement = document.getElementById('stat-change-percent');
+
+        changeElement.textContent = (stats.change > 0 ? '+' : '') + stats.change.toFixed(2) + ' ₽';
+        changeElement.style.color = stats.change > 0 ? '#f56565' : (stats.change < 0 ? '#48bb78' : '#718096');
+
+        changePercentElement.textContent = (stats.change_percent > 0 ? '+' : '') + stats.change_percent.toFixed(2) + '%';
+        changePercentElement.style.color = stats.change_percent > 0 ? '#f56565' : (stats.change_percent < 0 ? '#48bb78' : '#718096');
+    }
+
+    function updateChart(history) {
+        const labels = history.map(item => {
+            const date = new Date(item.timestamp);
+            return date.toLocaleDateString();
+        });
+
+        const rates = history.map(item => item.rate);
+
+        if (weekChart) {
+            weekChart.data.labels = labels;
+            weekChart.data.datasets[0].data = rates;
+            weekChart.update();
+        } else {
+            createWeekChart(labels, rates);
+        }
+    }
+
+    function createWeekChart(labels, data) {
+        const ctx = document.getElementById('weekChart').getContext('2d');
+        weekChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: labels,
+                datasets: [{
+                    label: 'Курс USD/RUB',
+                    data: data,
+                    borderColor: '#667eea',
+                    backgroundColor: 'rgba(102, 126, 234, 0.1)',
+                    borderWidth: 2,
+                    pointRadius: 4,
+                    pointHoverRadius: 6,
+                    tension: 0.1,
+                    fill: true
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            label: (context) => `Курс: ${context.raw.toFixed(2)} ₽`
+                        }
+                    }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: false,
+                        ticks: {
+                            callback: value => value.toFixed(2) + ' ₽'
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    function updateTable(history) {
+        const tbody = document.getElementById('history-table');
+
+        let html = '';
+        let previousRate = null;
+
+        history.forEach(item => {
+            const date = new Date(item.timestamp);
+            const formattedDate = date.toLocaleDateString();
+            const rate = item.rate;
+
+            let change = '';
+            let changeClass = '';
+
+            if (previousRate !== null) {
+                const diff = rate - previousRate;
+                change = (diff > 0 ? '▲' : (diff < 0 ? '▼' : '')).repeat(2) + ' ' + (diff > 0 ? '+' : '') + diff.toFixed(2);
+                changeClass = diff > 0 ? 'positive' : (diff < 0 ? 'negative' : '');
+            }
+
+            html += `
+                <tr style="border-bottom: 1px solid #e2e8f0;">
+                    <td style="padding: 12px;">${formattedDate}</td>
+                    <td style="padding: 12px; font-weight: bold;">${rate.toFixed(2)} ₽</td>
+                    <td style="padding: 12px; ${changeClass === 'positive' ? 'color: #f56565;' : (changeClass === 'negative' ? 'color: #48bb78;' : '')}">${change}</td>
+                </tr>
+            `;
+
+            previousRate = rate;
+        });
+
+        tbody.innerHTML = html;
+    }
+</script>
